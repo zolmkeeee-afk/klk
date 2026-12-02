@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Гульгиль — P2P Мессенджер</title>
+    <!-- Подключаем бесплатную библиотеку PeerJS для прямого соединения браузеров -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body {
+            background-color: #121212;
+            color: #e0e0e0;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        .app {
+            width: 100%;
+            max-width: 500px;
+            height: 90vh;
+            background: #1e1e24;
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            border: 1px solid #2e2e38;
+        }
+        .header {
+            background: #272730;
+            padding: 15px;
+            text-align: center;
+            border-bottom: 1px solid #333;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 22px;
+            color: #9d4edd;
+            letter-spacing: 1px;
+        }
+        .panel {
+            padding: 12px;
+            background: #18181d;
+            border-bottom: 1px solid #2e2e38;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            font-size: 14px;
+        }
+        .row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        input {
+            background: #2b2b36;
+            border: 1px solid #3f3f4e;
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 8px;
+            outline: none;
+            flex: 1;
+        }
+        input:focus { border-color: #9d4edd; }
+        button {
+            background: #7b2cbf;
+            color: white;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+        button:hover { background: #9d4edd; }
+        button.copy-btn { background: #3a3a48; }
+        button.copy-btn:hover { background: #4e4e60; }
+        
+        .status { font-size: 12px; color: #aaa; }
+        .status span { font-weight: bold; color: #4cc9f0; }
+
+        .chat-box {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .msg {
+            max-width: 78%;
+            padding: 10px 14px;
+            border-radius: 14px;
+            word-wrap: break-word;
+            line-height: 1.4;
+            font-size: 15px;
+        }
+        .msg.me {
+            align-self: flex-end;
+            background: #7b2cbf;
+            color: #fff;
+            border-bottom-right-radius: 4px;
+        }
+        .msg.friend {
+            align-self: flex-start;
+            background: #2b2b36;
+            color: #e0e0e0;
+            border-bottom-left-radius: 4px;
+        }
+        .msg .meta {
+            font-size: 11px;
+            opacity: 0.7;
+            margin-bottom: 3px;
+            display: block;
+        }
+        .sys-msg {
+            align-self: center;
+            font-size: 12px;
+            color: #888;
+            background: #18181d;
+            padding: 4px 10px;
+            border-radius: 10px;
+        }
+        .input-area {
+            padding: 12px;
+            background: #272730;
+            display: flex;
+            gap: 8px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app">
+    <div class="header">
+        <h1>👾 Гульгиль</h1>
+    </div>
+
+    <div class="panel">
+        <div class="row">
+            <input type="text" id="nickname" placeholder="Твой никнейм" value="Гуль">
+        </div>
+        <div class="row">
+            <span>Твой ID:</span>
+            <input type="text" id="my-id" readonly value="Генерация...">
+            <button class="copy-btn" onclick="copyId()">Копировать</button>
+        </div>
+        <div class="row">
+            <input type="text" id="friend-id" placeholder="Вставь ID друга для подключения">
+            <button onclick="connectToFriend()">Войти</button>
+        </div>
+        <div class="status" id="status">Статус: <span>Ожидание подключения...</span></div>
+    </div>
+
+    <div class="chat-box" id="chat-box">
+        <div class="sys-msg">Добро пожаловать в Гульгиль! Скинь свой ID другу или введи его ID.</div>
+    </div>
+
+    <div class="input-area">
+        <input type="text" id="msg-input" placeholder="Написать сообщение..." disabled onkeypress="handleKey(event)">
+        <button id="send-btn" onclick="sendMessage()" disabled>➤</button>
+    </div>
+</div>
+
+<script>
+    // Генерируем короткий случайный ID для удобства
+    const shortId = 'gul-' + Math.random().toString(36).substring(2, 7);
+    const peer = new Peer(shortId);
+    let conn = null;
+
+    const myIdInput = document.getElementById('my-id');
+    const statusEl = document.getElementById('status');
+    const chatBox = document.getElementById('chat-box');
+    const msgInput = document.getElementById('msg-input');
+    const sendBtn = document.getElementById('send-btn');
+
+    // Когда наш браузер готов и получил ID
+    peer.on('open', (id) => {
+        myIdInput.value = id;
+    });
+
+    // Если кто-то подключился к нам (входящее соединение)
+    peer.on('connection', (connection) => {
+        if (conn && conn.open) {
+            connection.close(); // Поддерживаем 1 активный чат для простоты
+            return;
+        }
+        conn = connection;
+        setupChatEvents();
+        addSystemMessage('К тебе подключился собеседник!');
+    });
+
+    // Подключиться к другу по его ID
+    function connectToFriend() {
+        const friendId = document.getElementById('friend-id').value.trim();
+        if (!friendId || friendId === peer.id) return;
+
+        conn = peer.connect(friendId);
+        statusEl.innerHTML = 'Статус: <span>Подключение...</span>';
+        setupChatEvents();
+    }
+
+    // Настройка событий чата при успешном соединении
+    function setupChatEvents() {
+        conn.on('open', () => {
+            statusEl.innerHTML = 'Статус: <span style="color:#00f5d4;">В сети (P2P соединено)</span>';
+            msgInput.disabled = false;
+            sendBtn.disabled = false;
+            addSystemMessage('Соединение установлено! Сообщения идут напрямую.');
+        });
+
+        conn.on('data', (data) => {
+            addMessage(data.nick, data.text, 'friend');
+        });
+
+        conn.on('close', () => {
+            statusEl.innerHTML = 'Статус: <span style="color:#ff4d6d;">Собеседник вышел</span>';
+            msgInput.disabled = true;
+            sendBtn.disabled = true;
+            addSystemMessage('Соединение разорвано.');
+        });
+    }
+
+    // Отправка сообщения
