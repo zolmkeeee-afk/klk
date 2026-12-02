@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Гульгиль — Вход по почте и P2P чат</title>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body {
+            background-color: #121212;
+            color: #e0e0e0;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        .app {
+            width: 100%;
+            max-width: 500px;
+            height: 92vh;
+            background: #1e1e24;
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+            border: 1px solid #2e2e38;
+        }
+        .header {
+            background: #272730;
+            padding: 14px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #333;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 20px;
+            color: #9d4edd;
+            letter-spacing: 1px;
+        }
+        .user-badge {
+            font-size: 12px;
+            color: #ccc;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .logout-btn {
+            background: #353542;
+            padding: 5px 10px;
+            font-size: 11px;
+            border-radius: 6px;
+        }
+
+        /* Экран входа (как в мессенджерах, но через почту) */
+        .auth-screen {
+            padding: 28px 22px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            flex: 1;
+            justify-content: center;
+        }
+        .auth-screen h2 {
+            margin: 0;
+            font-size: 22px;
+            text-align: center;
+            color: #fff;
+        }
+        .auth-screen p {
+            margin: 0;
+            font-size: 13px;
+            color: #9e9eb0;
+            text-align: center;
+            line-height: 1.4;
+        }
+        .hidden { display: none !important; }
+
+        /* Основной экран чата */
+        .main-screen {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+        }
+        .panel {
+            padding: 12px;
+            background: #18181d;
+            border-bottom: 1px solid #2e2e38;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            font-size: 14px;
+        }
+        .row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        input {
+            background: #2b2b36;
+            border: 1px solid #3f3f4e;
+            color: #fff;
+            padding: 10px 12px;
+            border-radius: 8px;
+            outline: none;
+            flex: 1;
+            font-size: 14px;
+        }
+        input:focus { border-color: #9d4edd; }
+        button {
+            background: #7b2cbf;
+            color: white;
+            border: none;
+            padding: 10px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+            font-size: 14px;
+        }
+        button:hover:not(:disabled) { background: #9d4edd; }
+        button:disabled { opacity: 0.45; cursor: not-allowed; }
+        button.copy-btn { background: #3a3a48; }
+        button.copy-btn:hover { background: #4e4e60; }
+
+        .auth-hint {
+            font-size: 12px;
+            color: #4cc9f0;
+            text-align: center;
+            min-height: 18px;
+        }
+        .status { font-size: 12px; color: #aaa; }
+        .status span { font-weight: bold; color: #4cc9f0; }
+
+        .chat-box {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .msg {
+            max-width: 78%;
+            padding: 10px 14px;
+            border-radius: 14px;
+            word-wrap: break-word;
+            line-height: 1.4;
+            font-size: 15px;
+        }
+        .msg.me {
+            align-self: flex-end;
+            background: #7b2cbf;
+            color: #fff;
+            border-bottom-right-radius: 4px;
+        }
+        .msg.friend {
+            align-self: flex-start;
+            background: #2b2b36;
+            color: #e0e0e0;
+            border-bottom-left-radius: 4px;
+        }
+        .msg .meta {
+            font-size: 11px;
+            opacity: 0.75;
+            margin-bottom: 3px;
+            display: block;
+        }
+        .sys-msg {
+            align-self: center;
+            font-size: 12px;
+            color: #888;
+            background: #18181d;
+            padding: 4px 10px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        .input-area {
+            padding: 12px;
+            background: #272730;
+            display: flex;
+            gap: 8px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app">
+    <div class="header">
+        <h1>👾 Гульгиль</h1>
+        <div class="user-badge hidden" id="user-badge">
+            <span id="badge-info"></span>
+            <button class="logout-btn" onclick="logout()">Выйти</button>
+        </div>
+    </div>
+
+    <!-- ВХОД ЧЕРЕЗ ПОЧТУ -->
+    <div class="auth-screen" id="auth-screen">
+        <h2>Вход в Гульгиль</h2>
+        <p>Укажи имя и почту — мы отправим туда 6-значный код для входа.</p>
+
+        <input type="text" id="auth-nick" placeholder="Твой никнейм (например, Гуль)">
+        <input type="email" id="auth-email" placeholder="Твоя почта (например, name@mail.ru)">
+        <button id="send-code-btn" onclick="sendVerificationCode()">Получить код на почту</button>
+
+        <div id="code-step" class="hidden" style="display:flex; flex-direction:column; gap:10px; margin-top:4px;">
+            <input type="text" id="auth-code" maxlength="6" placeholder="Введи 6-значный код из письма">
+            <button onclick="verifyCode()">Войти в аккаунт</button>
+        </div>
+
+        <div class="auth-hint" id="auth-hint"></div>
+    </div>
+
+    <!-- ОСНОВНОЙ ИНТЕРФЕЙС МЕССЕНДЖЕРА -->
+    <div class="main-screen hidden" id="main-screen">
+        <div class="panel">
+            <div class="row">
+                <span>Твой ID:</span>
+                <input type="text" id="my-id" readonly value="Генерация...">
+                <button class="copy-btn" onclick="copyId()">Копировать</button>
+            </div>
+            <div class="row">
+                <input type="text" id="friend-id" placeholder="Вставь ID друга для подключения">
+                <button onclick="connectToFriend()">Войти</button>
+            </div>
+            <div class="status" id="status">Статус: <span>Ожидание подключения...</span></div>
+        </div>
+
+        <div class="chat-box" id="chat-box">
+            <div class="sys-msg">Добро пожаловать в Гульгиль! Скинь свой ID другу или введи его ID.</div>
+        </div>
+
+        <div class="input-area">
+            <input type="text" id="msg-input" placeholder="Написать сообщение..." disabled onkeypress="handleKey(event)">
+            <button id="send-btn" onclick="sendMessage()" disabled>➤</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ВПИШИ СЮДА СВОИ ДАННЫЕ С EMAILJS
+    const EMAILJS_CONFIG = {
+        publicKey: 'YOUR_PUBLIC_KEY',
+        serviceId: 'YOUR_SERVICE_ID',
+        templateId: 'YOUR_TEMPLATE_ID'
+    };
+
+    let generatedCode = null;
+    let pendingUser = null;
+    let peer = null;
+    let conn = null;
+
+    const authScreen = document.getElementById('auth-screen');
+    const mainScreen = document.getElementById('main-screen');
+    const userBadge = document.getElementById('user-badge');
+    const badgeInfo = document.getElementById('badge-info');
+    const authHint = document.getElementById('auth-hint');
+
+    if (EMAILJS_CONFIG.publicKey !== 'YOUR_PUBLIC_KEY') {
+        emailjs.init({ publicKey: EMAILJS_CONFIG.publicKey });
+    }
+
+    // Проверяем, залогинен ли пользователь ранее
+    const savedSession = localStorage.getItem('gulgil_session');
+    if (savedSession) {
+        enterMessenger(JSON.parse(savedSession));
+    }
+
+    async function sendVerificationCode() {
+        const nick = document.getElementById('auth-nick').value.trim();
+        const email = document.getElementById('auth-email').value.trim();
+
+        if (!nick) {
+            authHint.textContent = 'Введите никнейм.';
+            return;
+        }
+        if (!email || !email.includes('@')) {
+            authHint.textContent = 'Введите корректный адрес почты.';
+            return;
+        }
+
+        generatedCode = String(Math.floor(100000 + Math.random() * 900000));
+        pendingUser = { nick, email };
+
+        const btn = document.getElementById('send-code-btn');
+        btn.disabled = true;
+        authHint.textContent = 'Отправляем код на почту...';
+
+        const isConfigured =
+            EMAILJS_CONFIG.publicKey !== 'YOUR_PUBLIC_KEY' &&
+            EMAILJS_CONFIG.serviceId !== 'YOUR_SERVICE_ID' &&
+            EMAILJS_CONFIG.templateId !== 'YOUR_TEMPLATE_ID';
+
+        if (!isConfigured) {
+            // Режим теста, если ключи EmailJS ещё не вставлены
+            document.getElementById('code-step').classList.remove('hidden');
+            btn.disabled = false;
+            authHint.textContent = `Тестовый режим (ключи EmailJS не заданы): код ${generatedCode}`;
+            return;
+        }
+
+        try {
+            await emailjs.send(EMAILJS_CONFIG.serviceId, EMAILJS_CONFIG.templateId, {
+                to_email: email,
+                nickname: nick,
+                code: generatedCode
+            });
+            document.getElementById('code-step').classList.remove('hidden');
+            authHint.textContent = `Код отправлен на ${email}. Проверь входящие или «Спам».`;
+        } catch (err) {
+            console.error(err);
+            authHint.textContent = 'Ошибка отправки письма. Проверь ключи EmailJS.';
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function verifyCode() {
+        const inputCode = document.getElementById('auth-code').value.trim();
+        if (!generatedCode || !pendingUser) {
+            authHint.textContent = 'Сначала запросите код.';
+            return;
+        }
+        if (inputCode !== generatedCode) {
+            authHint.textContent = 'Неверный код. Попробуйте ещё раз.';
+            return;
+        }
+
+        localStorage.setItem('gulgil_session', JSON.stringify(pendingUser));
+        enterMessenger(pendingUser);
+    }
+
+    function enterMessenger(user) {
+        authScreen.classList.add('hidden');
+        mainScreen.classList.remove('hidden');
+        userBadge.classList.remove('hidden');
+        badgeInfo.textContent = `${user.nick} (${user.email})`;
+
+        initPeer(user.nick);
+    }
+
+    function logout() {
+        localStorage.removeItem('gulgil_session');
+        if (conn) conn.close();
+        if (peer) peer.destroy();
+        location.reload();
+    }
+
+    function initPeer(nick) {
+        const cleanNick = nick.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'gul';
+        const shortId = `gul-${cleanNick}-${Math.random().toString(36).substring(2, 6)}`;
+        peer = new Peer(shortId);
+
+        const myIdInput = document.getElementById('my-id');
+        const statusEl = document.getElementById('status');
+        const chatBox = document.getElementById('chat-box');
+        const msgInput = document.getElementById('msg-input');
+        const sendBtn = document.getElementById('send-btn');
+
+        peer.on('open', (id) => {
+            myIdInput.value = id;
+        });
+
+        peer.on('connection', (connection) => {
+            if (conn && conn.open) {
+                connection.close();
+                return;
+            }
+            conn = connection;
+            setupChatEvents(statusEl, msgInput, sendBtn, chatBox);
+            addSystemMessage(chatBox, 'К тебе подключился собеседник!');
+        });
+    }
+
+    function connectToFriend() {
+        const friendId = document.getElementById('friend-id').value.trim();
+        if (!friendId || !peer || friendId === peer.id) return;
+
+        const statusEl = document.getElementById('status');
+        const chatBox = document.getElementById('chat-box');
+        const msgInput = document.getElementById('msg-input');
+        const sendBtn = document.getElementById('send-btn');
+
+        conn = peer.connect(friendId);
+        statusEl.innerHTML = 'Статус: <span>Подключение...</span>';
+        setupChatEvents(statusEl, msgInput, sendBtn, chatBox);
+    }
+
+    function setupChatEvents(statusEl, msgInput, sendBtn, chatBox) {
+        conn.on('open', () => {
+            statusEl.innerHTML = 'Статус: <span style="color:#00f5d4;">В сети (P2P соединено)</span>';
+            msgInput.disabled = false;
+            sendBtn.disabled = false;
+            addSystemMessage(chatBox, 'Соединение установлено! Сообщения идут напрямую.');
+        });
+
+        conn.on('data', (data) => {
+            addMessage(chatBox, data.nick, data.text, 'friend');
+        });
+
+        conn.on('close', () => {
+            statusEl.innerHTML = 'Статус: <span style="color:#ff4d6d;">Собеседник вышел</span>';
+            msgInput.disabled = true;
+            sendBtn.disabled = true;
+            addSystemMessage(chatBox, 'Соединение разорвано.');
+        });
+    }
+
+    function sendMessage() {
+        const msgInput = document.getElementById('msg-input');
+        const chatBox = document.getElementById('chat-box');
+        const session = JSON.parse(localStorage.getItem('gulgil_session') || '{}');
+
+        const text = msgInput.value.trim();
+        const nick = session.nick || 'Аноним';
+        if (!text || !conn || !conn.open) return;
+
+        conn.send({ nick, text });
+        addMessage(chatBox, nick, text, 'me');
+        msgInput.value = '';
+    }
+
+    function handleKey(e) {
+        if (e.key === 'Enter') sendMessage();
+    }
+
+    function addMessage(chatBox, nick, text, type) {
+        const div = document.createElement('div');
+        div.className = `msg ${type}`;
+
+        const meta = document.createElement('span');
+        meta.className = 'meta';
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        meta.textContent = `${nick} • ${time}`;
+
+        const content = document.createElement('div');
+        content.textContent = text;
+
+        div.appendChild(meta);
+        div.appendChild(content);
+        chatBox.appendChild(div);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function addSystemMessage(chatBox, text) {
+        const div = document.createElement('div');
+        div.className = 'sys-msg';
+        div.textContent = text;
+        chatBox.appendChild(div);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function copyId() {
+        const myIdInput = document.getElementById('my-id');
+        const chatBox = document.getElementById('chat-box');
+        myIdInput.select();
+        navigator.clipboard.writeText(myIdInput.value);
+        addSystemMessage(chatBox, 'service_xq1w01d');
+    }
+</script>
+
+</body>
+</html>
